@@ -1,5 +1,5 @@
 /*!
- * CUB Quiet 0.1.0 — experimental client-side ad filter for Lampa.
+ * CUB Quiet 0.2.0 — experimental client-side ad filter for Lampa.
  * Reviewed against yumata/lampa-source b42bcd08a5b132d76c3e92d3d818852834d481e6.
  * No dependencies, no telemetry, no account or subscription modification.
  * Disable/remove the extension and fully restart Lampa to undo changes.
@@ -9,7 +9,7 @@
     var KEY = '__CUB_QUIET__';
     if (w[KEY]) return;
     var L = w.Lampa;
-    var state = { version: '0.1.0', active: false, late: Boolean(w.appready || w.app_time_launch),
+    var state = { version: '0.2.0', active: false, late: Boolean(w.appready || w.app_time_launch),
         build: L && L.Manifest && L.Manifest.app_digital, preroll: 0, banner: 0, renewal: 0,
         noticeFilter: false };
     w[KEY] = state;
@@ -64,8 +64,54 @@
         style.textContent = '.cub-premium:not(.cub-premium--detail){display:none!important}';
         parent.appendChild(style);
     }
+    var undoPlayer = function () {};
+    function hookPlayer() {
+        var bus = L && L.Player && L.Player.listener;
+        if (!bus || typeof bus.send !== 'function') return;
+        var send = bus.send, pending, android = L.Android, open = android && android.openPlayer;
+        function restore() {
+            if (!pending) return;
+            var p = pending;
+            pending = null;
+            w.clearTimeout(p.timer);
+            try {
+                if (p.item.iptv !== true) return;
+                if (p.old) Object.defineProperty(p.item, 'iptv', p.old);
+                else delete p.item.iptv;
+            } catch (ignore) {}
+        }
+        function wrap(type, event) {
+            if (type === 'start' || type === 'external' || type === 'destroy' || type === 'create') restore();
+            var value = send.apply(this, arguments);
+            if (state.active && type === 'create' && event && event.data) {
+                try {
+                    var item = event.data, old = Object.getOwnPropertyDescriptor(item, 'iptv');
+                    if (!item.iptv && !item.iptv_player && (!old || (old.configurable && 'value' in old))) {
+                        Object.defineProperty(item, 'iptv', {value:true, configurable:true, writable:true, enumerable:false});
+                        pending = {item:item, old:old};
+                        pending.timer = w.setTimeout(restore, 5000);
+                    }
+                } catch (ignore) { restore(); }
+            }
+            return value;
+        }
+        function launch() { restore(); return open.apply(this, arguments); }
+        bus.send = wrap;
+        if (typeof open === 'function') android.openPlayer = launch;
+        undoPlayer = function () {
+            restore();
+            if (bus.send === wrap) bus.send = send;
+            if (android && android.openPlayer === launch) android.openPlayer = open;
+        };
+        function report() {
+            if (state.active && L.Noty && L.Noty.show) L.Noty.show('Player Tools 0.2.0 · Lampa ' + (L.Manifest.app_version || state.build));
+        }
+        if (w.appready) report();
+        else if (L.Listener) L.Listener.follow('app', function (e) { if (e.type === 'ready') report(); });
+    }
     state.disable = function () {
         state.active = false;
+        undoPlayer();
         var proto = w.XMLHttpRequest && w.XMLHttpRequest.prototype;
         if (proto && proto.open === patchedOpen) proto.open = nativeOpen;
         if (notice && notice.pushNotice === patchedNotice) notice.pushNotice = nativeNotice;
@@ -96,6 +142,7 @@
         return;
     }
     if (!state.active) return;
+    try { hookPlayer(); } catch (e) { log("Player hook unavailable"); }
     try { installNotice(); } catch (e) { log('Renewal filter unavailable.'); }
     try { addStyle(); } catch (e) { log('Promotion style unavailable.'); }
     if (w.document && w.document.addEventListener && !w.document.documentElement) {
@@ -112,7 +159,7 @@
     }
     log('Loaded, build=' + (state.build || 'unknown') +
         (state.late ? '; installed after startup: fully restart Lampa' : '; early startup'));
-    if (state.build && state.build !== 356 && state.build !== 357) {
+    if (state.build && state.build !== 356 && state.build !== 357 && state.build !== 358) {
         log('Build outside reviewed versions; verify before relying on filtering.');
     }
 })(window);
