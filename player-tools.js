@@ -103,11 +103,6 @@
             if (bus.send === wrap) bus.send = send;
             if (android && android.openPlayer === launch) android.openPlayer = open;
         };
-        function report() {
-            if (state.active && L.Noty && L.Noty.show) L.Noty.show('Player Tools 0.2.0 · Lampa ' + (L.Manifest.app_version || state.build));
-        }
-        if (w.appready) report();
-        else if (L.Listener) L.Listener.follow('app', function (e) { if (e.type === 'ready') report(); });
     }
     state.disable = function () {
         state.active = false;
